@@ -646,13 +646,13 @@ Code cells preview (first 3):
         attachments_summary = "\n".join(attachment_descriptions) if attachment_descriptions else "None"
         
         # ====================================================================
-        # BUILD PROMPT
-        # ====================================================================
-        
-        # Existing code section for Round 2
-        if is_round_two and existing_code:
-            code_preview = existing_code if len(existing_code) < 3000 else existing_code[:3000] + "\n... [truncated]"
-            existing_code_section = f"""
+        # BUILD PROMPT
+        # ====================================================================
+        
+        # Existing code section for Round 2
+        if is_round_two and existing_code:
+            code_preview = existing_code if len(existing_code) < 3000 else existing_code[:3000] + "\n... [truncated]"
+            existing_code_section = f"""
 
 
 {'='*70}
@@ -669,12 +669,12 @@ MODIFICATION RULES:
 - Output must be equal or larger in features, never smaller
 {'='*70}
 """
-        else:
-            existing_code_section = ""
-        
-        # Task instruction
-        if is_round_two:
-            task_instruction = f"""You are MODIFYING existing code.
+        else:
+            existing_code_section = ""
+        
+        # Task instruction
+        if is_round_two:
+            task_instruction = f"""You are MODIFYING existing code.
 
 
 BRIEF (new features to ADD): {brief}
@@ -682,15 +682,15 @@ BRIEF (new features to ADD): {brief}
 
 The existing code is shown above. Your job: ADD the new features while keeping everything that already works intact.
 """
-        else:
-            task_instruction = f"""You are CREATING new code from scratch.
+        else:
+            task_instruction = f"""You are CREATING new code from scratch.
 
 
 BRIEF: {brief}
 """
-        
-        # Main prompt
-        prompt_text = f"""You are an expert full-stack web developer.
+        
+        # Main prompt
+        prompt_text = f"""You are an expert full-stack web developer.
 
 
 {task_instruction}
@@ -718,10 +718,10 @@ INSTRUCTIONS:
 2. Use Bootstrap 5.3+ from CDN (https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css)
 3. {"Keep ALL existing DOM elements (buttons, inputs, etc.) and add new required elements" if is_round_two else "Implement all required DOM elements specified in checks"}
 4. **CRITICAL - Process attachments correctly:**
-   - Images (.png, .jpg): Display in <img> tags using data URI from attachments
-   - CSV files: Parse data and use in application (e.g., display in table, use for visualization)
-   - JSON files: Parse and integrate data into application logic
-   - Text files: Display or utilize content as appropriate
+   - Images (.png, .jpg): Display in <img> tags using data URI from attachments
+   - CSV files: Parse data and use in application (e.g., display in table, use for visualization)
+   - JSON files: Parse and integrate data into application logic
+   - Text files: Display or utilize content as appropriate
 5. Include proper error handling and loading states
 6. Make UI professional, responsive, and accessible
 7. Add clear comments explaining functionality
@@ -744,75 +744,75 @@ FILE: README.md
 Generate the {"enhanced" if is_round_two else "new"} code now:"""
 
 
-        # ====================================================================
-        # BUILD MESSAGES FOR GPT-4
-        # ====================================================================
-        
-        system_prompt = (
-            "You are an expert web developer who PRESERVES existing code when modifying. "
-            "When given existing code, you MUST keep ALL features and only ADD new ones. "
-            "You can process images, CSV, JSON, text files, and code files from data URIs. "
-            "You generate production-ready, self-contained HTML applications."
-        ) if is_round_two else (
-            "You are an expert web developer who creates clean, production-ready, self-contained web applications. "
-            "You can process images, CSV, JSON, text files, and code files from data URIs."
-        )
-        
-        messages = [
-            {
-                "role": "system",
-                "content": system_prompt
-            },
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": prompt_text},
-                    *attachment_content  # All processed attachments (images + text files)
-                ]
-            }
-        ]
-        
-        # ====================================================================
-        # CALL GPT-4O (has vision + text capabilities)
-        # ====================================================================
-        
-        print(f"📤 Sending to GPT-4o with {len(attachment_content)} attachments...")
-        
-        response = client.chat.completions.create(
-            model="gpt-4o",  # gpt-4o handles both vision and text
-            messages=messages,
-            max_tokens=4000,
-            temperature=0.5 if is_round_two else 0.7,
-        )
-        
-        generated_text = response.choices[0].message.content
-        print(f"✓ LLM generated {len(generated_text)} characters of code")
-        
-        # Debug output
-        print("\n" + "="*60)
-        print("DEBUG: LLM OUTPUT (first 1000 chars)")
-        print("="*60)
-        print(generated_text[:1000])
-        print("="*60 + "\n")
-        
-        # ====================================================================
-        # PARSE OUTPUT
-        # ====================================================================
-        
-        files = _parse_llm_output(generated_text)
-        
-        if "index.html" not in files or "README.md" not in files:
-            raise ValueError("LLM output missing required files (index.html or README.md)")
-        
-        # Validation for Round 2
-        if is_round_two and existing_code:
-            new_html = base64.b64decode(files["index.html"]).decode('utf-8')
-            if len(new_html) < len(existing_code) * 0.8:
-                print(f"⚠ WARNING: Round 2 code is {len(new_html)} chars vs original {len(existing_code)} chars")
-                print("⚠ This suggests features may have been removed!")
-        
-        return files
-    
+        # ====================================================================
+        # BUILD MESSAGES FOR GPT-4
+        # ====================================================================
+        
+        system_prompt = (
+            "You are an expert web developer who PRESERVES existing code when modifying. "
+            "When given existing code, you MUST keep ALL features and only ADD new ones. "
+            "You can process images, CSV, JSON, text files, and code files from data URIs. "
+            "You generate production-ready, self-contained HTML applications."
+        ) if is_round_two else (
+            "You are an expert web developer who creates clean, production-ready, self-contained web applications. "
+            "You can process images, CSV, JSON, text files, and code files from data URIs."
+        )
+        
+        messages = [
+            {
+                "role": "system",
+                "content": system_prompt
+            },
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt_text},
+                    *attachment_content  # All processed attachments (images + text files)
+                ]
+            }
+        ]
+        
+        # ====================================================================
+        # CALL GPT-4O (has vision + text capabilities)
+        # ====================================================================
+        
+        print(f"📤 Sending to GPT-4o with {len(attachment_content)} attachments...")
+        
+        response = client.chat.completions.create(
+            model="gpt-4o",  # gpt-4o handles both vision and text
+            messages=messages,
+            max_tokens=4000,
+            temperature=0.5 if is_round_two else 0.7,
+        )
+        
+        generated_text = response.choices[0].message.content
+        print(f"✓ LLM generated {len(generated_text)} characters of code")
+        
+        # Debug output
+        print("\n" + "="*60)
+        print("DEBUG: LLM OUTPUT (first 1000 chars)")
+        print("="*60)
+        print(generated_text[:1000])
+        print("="*60 + "\n")
+        
+        # ====================================================================
+        # PARSE OUTPUT
+        # ====================================================================
+        
+        files = _parse_llm_output(generated_text)
+        
+        if "index.html" not in files or "README.md" not in files:
+            raise ValueError("LLM output missing required files (index.html or README.md)")
+        
+        # Validation for Round 2
+        if is_round_two and existing_code:
+            new_html = base64.b64decode(files["index.html"]).decode('utf-8')
+            if len(new_html) < len(existing_code) * 0.8:
+                print(f"⚠ WARNING: Round 2 code is {len(new_html)} chars vs original {len(existing_code)} chars")
+                print("⚠ This suggests features may have been removed!")
+        
+        return files
+    
         # ... (your existing prompt building code here)
         
     except Exception as e:
@@ -1197,13 +1197,13 @@ Code cells preview (first 3):
         attachments_summary = "\n".join(attachment_descriptions) if attachment_descriptions else "None"
         
         # ====================================================================
-        # BUILD PROMPT
-        # ====================================================================
-        
-        # Existing code section for Round 2
-        if is_round_two and existing_code:
-            code_preview = existing_code if len(existing_code) < 3000 else existing_code[:3000] + "\n... [truncated]"
-            existing_code_section = f"""
+        # BUILD PROMPT
+        # ====================================================================
+        
+        # Existing code section for Round 2
+        if is_round_two and existing_code:
+            code_preview = existing_code if len(existing_code) < 3000 else existing_code[:3000] + "\n... [truncated]"
+            existing_code_section = f"""
 
 
 {'='*70}
@@ -1220,12 +1220,12 @@ MODIFICATION RULES:
 - Output must be equal or larger in features, never smaller
 {'='*70}
 """
-        else:
-            existing_code_section = ""
-        
-        # Task instruction
-        if is_round_two:
-            task_instruction = f"""You are MODIFYING existing code.
+        else:
+            existing_code_section = ""
+        
+        # Task instruction
+        if is_round_two:
+            task_instruction = f"""You are MODIFYING existing code.
 
 
 BRIEF (new features to ADD): {brief}
@@ -1233,15 +1233,15 @@ BRIEF (new features to ADD): {brief}
 
 The existing code is shown above. Your job: ADD the new features while keeping everything that already works intact.
 """
-        else:
-            task_instruction = f"""You are CREATING new code from scratch.
+        else:
+            task_instruction = f"""You are CREATING new code from scratch.
 
 
 BRIEF: {brief}
 """
-        
-        # Main prompt
-        prompt_text = f"""You are an expert full-stack web developer.
+        
+        # Main prompt
+        prompt_text = f"""You are an expert full-stack web developer.
 
 
 {task_instruction}
@@ -1269,10 +1269,10 @@ INSTRUCTIONS:
 2. Use Bootstrap 5.3+ from CDN (https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css)
 3. {"Keep ALL existing DOM elements (buttons, inputs, etc.) and add new required elements" if is_round_two else "Implement all required DOM elements specified in checks"}
 4. **CRITICAL - Process attachments correctly:**
-   - Images (.png, .jpg): Display in <img> tags using data URI from attachments
-   - CSV files: Parse data and use in application (e.g., display in table, use for visualization)
-   - JSON files: Parse and integrate data into application logic
-   - Text files: Display or utilize content as appropriate
+   - Images (.png, .jpg): Display in <img> tags using data URI from attachments
+   - CSV files: Parse data and use in application (e.g., display in table, use for visualization)
+   - JSON files: Parse and integrate data into application logic
+   - Text files: Display or utilize content as appropriate
 5. Include proper error handling and loading states
 6. Make UI professional, responsive, and accessible
 7. Add clear comments explaining functionality
@@ -1295,75 +1295,75 @@ FILE: README.md
 Generate the {"enhanced" if is_round_two else "new"} code now:"""
 
 
-        # ====================================================================
-        # BUILD MESSAGES FOR GPT-4
-        # ====================================================================
-        
-        system_prompt = (
-            "You are an expert web developer who PRESERVES existing code when modifying. "
-            "When given existing code, you MUST keep ALL features and only ADD new ones. "
-            "You can process images, CSV, JSON, text files, and code files from data URIs. "
-            "You generate production-ready, self-contained HTML applications."
-        ) if is_round_two else (
-            "You are an expert web developer who creates clean, production-ready, self-contained web applications. "
-            "You can process images, CSV, JSON, text files, and code files from data URIs."
-        )
-        
-        messages = [
-            {
-                "role": "system",
-                "content": system_prompt
-            },
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": prompt_text},
-                    *attachment_content  # All processed attachments (images + text files)
-                ]
-            }
-        ]
-        
-        # ====================================================================
-        # CALL GPT-4O (has vision + text capabilities)
-        # ====================================================================
-        
-        print(f"📤 Sending to GPT-4o with {len(attachment_content)} attachments...")
-        
-        response = client.chat.completions.create(
-            model="gpt-4o",  # gpt-4o handles both vision and text
-            messages=messages,
-            max_tokens=4000,
-            temperature=0.5 if is_round_two else 0.7,
-        )
-        
-        generated_text = response.choices[0].message.content
-        print(f"✓ LLM generated {len(generated_text)} characters of code")
-        
-        # Debug output
-        print("\n" + "="*60)
-        print("DEBUG: LLM OUTPUT (first 1000 chars)")
-        print("="*60)
-        print(generated_text[:1000])
-        print("="*60 + "\n")
-        
-        # ====================================================================
-        # PARSE OUTPUT
-        # ====================================================================
-        
-        files = _parse_llm_output(generated_text)
-        
-        if "index.html" not in files or "README.md" not in files:
-            raise ValueError("LLM output missing required files (index.html or README.md)")
-        
-        # Validation for Round 2
-        if is_round_two and existing_code:
-            new_html = base64.b64decode(files["index.html"]).decode('utf-8')
-            if len(new_html) < len(existing_code) * 0.8:
-                print(f"⚠ WARNING: Round 2 code is {len(new_html)} chars vs original {len(existing_code)} chars")
-                print("⚠ This suggests features may have been removed!")
-        
-        return files
-    
+        # ====================================================================
+        # BUILD MESSAGES FOR GPT-4
+        # ====================================================================
+        
+        system_prompt = (
+            "You are an expert web developer who PRESERVES existing code when modifying. "
+            "When given existing code, you MUST keep ALL features and only ADD new ones. "
+            "You can process images, CSV, JSON, text files, and code files from data URIs. "
+            "You generate production-ready, self-contained HTML applications."
+        ) if is_round_two else (
+            "You are an expert web developer who creates clean, production-ready, self-contained web applications. "
+            "You can process images, CSV, JSON, text files, and code files from data URIs."
+        )
+        
+        messages = [
+            {
+                "role": "system",
+                "content": system_prompt
+            },
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt_text},
+                    *attachment_content  # All processed attachments (images + text files)
+                ]
+            }
+        ]
+        
+        # ====================================================================
+        # CALL GPT-4O (has vision + text capabilities)
+        # ====================================================================
+        
+        print(f"📤 Sending to GPT-4o with {len(attachment_content)} attachments...")
+        
+        response = client.chat.completions.create(
+            model="gpt-4o",  # gpt-4o handles both vision and text
+            messages=messages,
+            max_tokens=4000,
+            temperature=0.5 if is_round_two else 0.7,
+        )
+        
+        generated_text = response.choices[0].message.content
+        print(f"✓ LLM generated {len(generated_text)} characters of code")
+        
+        # Debug output
+        print("\n" + "="*60)
+        print("DEBUG: LLM OUTPUT (first 1000 chars)")
+        print("="*60)
+        print(generated_text[:1000])
+        print("="*60 + "\n")
+        
+        # ====================================================================
+        # PARSE OUTPUT
+        # ====================================================================
+        
+        files = _parse_llm_output(generated_text)
+        
+        if "index.html" not in files or "README.md" not in files:
+            raise ValueError("LLM output missing required files (index.html or README.md)")
+        
+        # Validation for Round 2
+        if is_round_two and existing_code:
+            new_html = base64.b64decode(files["index.html"]).decode('utf-8')
+            if len(new_html) < len(existing_code) * 0.8:
+                print(f"⚠ WARNING: Round 2 code is {len(new_html)} chars vs original {len(existing_code)} chars")
+                print("⚠ This suggests features may have been removed!")
+        
+        return files
+    
         # ... (your existing prompt building code here)
         
     except Exception as e:
@@ -1748,13 +1748,13 @@ Code cells preview (first 3):
         attachments_summary = "\n".join(attachment_descriptions) if attachment_descriptions else "None"
         
         # ====================================================================
-        # BUILD PROMPT
-        # ====================================================================
-        
-        # Existing code section for Round 2
-        if is_round_two and existing_code:
-            code_preview = existing_code if len(existing_code) < 3000 else existing_code[:3000] + "\n... [truncated]"
-            existing_code_section = f"""
+        # BUILD PROMPT
+        # ====================================================================
+        
+        # Existing code section for Round 2
+        if is_round_two and existing_code:
+            code_preview = existing_code if len(existing_code) < 3000 else existing_code[:3000] + "\n... [truncated]"
+            existing_code_section = f"""
 
 
 {'='*70}
@@ -1771,12 +1771,12 @@ MODIFICATION RULES:
 - Output must be equal or larger in features, never smaller
 {'='*70}
 """
-        else:
-            existing_code_section = ""
-        
-        # Task instruction
-        if is_round_two:
-            task_instruction = f"""You are MODIFYING existing code.
+        else:
+            existing_code_section = ""
+        
+        # Task instruction
+        if is_round_two:
+            task_instruction = f"""You are MODIFYING existing code.
 
 
 BRIEF (new features to ADD): {brief}
@@ -1784,15 +1784,15 @@ BRIEF (new features to ADD): {brief}
 
 The existing code is shown above. Your job: ADD the new features while keeping everything that already works intact.
 """
-        else:
-            task_instruction = f"""You are CREATING new code from scratch.
+        else:
+            task_instruction = f"""You are CREATING new code from scratch.
 
 
 BRIEF: {brief}
 """
-        
-        # Main prompt
-        prompt_text = f"""You are an expert full-stack web developer.
+        
+        # Main prompt
+        prompt_text = f"""You are an expert full-stack web developer.
 
 
 {task_instruction}
@@ -1820,10 +1820,10 @@ INSTRUCTIONS:
 2. Use Bootstrap 5.3+ from CDN (https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css)
 3. {"Keep ALL existing DOM elements (buttons, inputs, etc.) and add new required elements" if is_round_two else "Implement all required DOM elements specified in checks"}
 4. **CRITICAL - Process attachments correctly:**
-   - Images (.png, .jpg): Display in <img> tags using data URI from attachments
-   - CSV files: Parse data and use in application (e.g., display in table, use for visualization)
-   - JSON files: Parse and integrate data into application logic
-   - Text files: Display or utilize content as appropriate
+   - Images (.png, .jpg): Display in <img> tags using data URI from attachments
+   - CSV files: Parse data and use in application (e.g., display in table, use for visualization)
+   - JSON files: Parse and integrate data into application logic
+   - Text files: Display or utilize content as appropriate
 5. Include proper error handling and loading states
 6. Make UI professional, responsive, and accessible
 7. Add clear comments explaining functionality
@@ -1846,75 +1846,75 @@ FILE: README.md
 Generate the {"enhanced" if is_round_two else "new"} code now:"""
 
 
-        # ====================================================================
-        # BUILD MESSAGES FOR GPT-4
-        # ====================================================================
-        
-        system_prompt = (
-            "You are an expert web developer who PRESERVES existing code when modifying. "
-            "When given existing code, you MUST keep ALL features and only ADD new ones. "
-            "You can process images, CSV, JSON, text files, and code files from data URIs. "
-            "You generate production-ready, self-contained HTML applications."
-        ) if is_round_two else (
-            "You are an expert web developer who creates clean, production-ready, self-contained web applications. "
-            "You can process images, CSV, JSON, text files, and code files from data URIs."
-        )
-        
-        messages = [
-            {
-                "role": "system",
-                "content": system_prompt
-            },
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": prompt_text},
-                    *attachment_content  # All processed attachments (images + text files)
-                ]
-            }
-        ]
-        
-        # ====================================================================
-        # CALL GPT-4O (has vision + text capabilities)
-        # ====================================================================
-        
-        print(f"📤 Sending to GPT-4o with {len(attachment_content)} attachments...")
-        
-        response = client.chat.completions.create(
-            model="gpt-4o",  # gpt-4o handles both vision and text
-            messages=messages,
-            max_tokens=4000,
-            temperature=0.5 if is_round_two else 0.7,
-        )
-        
-        generated_text = response.choices[0].message.content
-        print(f"✓ LLM generated {len(generated_text)} characters of code")
-        
-        # Debug output
-        print("\n" + "="*60)
-        print("DEBUG: LLM OUTPUT (first 1000 chars)")
-        print("="*60)
-        print(generated_text[:1000])
-        print("="*60 + "\n")
-        
-        # ====================================================================
-        # PARSE OUTPUT
-        # ====================================================================
-        
-        files = _parse_llm_output(generated_text)
-        
-        if "index.html" not in files or "README.md" not in files:
-            raise ValueError("LLM output missing required files (index.html or README.md)")
-        
-        # Validation for Round 2
-        if is_round_two and existing_code:
-            new_html = base64.b64decode(files["index.html"]).decode('utf-8')
-            if len(new_html) < len(existing_code) * 0.8:
-                print(f"⚠ WARNING: Round 2 code is {len(new_html)} chars vs original {len(existing_code)} chars")
-                print("⚠ This suggests features may have been removed!")
-        
-        return files
-    
+        # ====================================================================
+        # BUILD MESSAGES FOR GPT-4
+        # ====================================================================
+        
+        system_prompt = (
+            "You are an expert web developer who PRESERVES existing code when modifying. "
+            "When given existing code, you MUST keep ALL features and only ADD new ones. "
+            "You can process images, CSV, JSON, text files, and code files from data URIs. "
+            "You generate production-ready, self-contained HTML applications."
+        ) if is_round_two else (
+            "You are an expert web developer who creates clean, production-ready, self-contained web applications. "
+            "You can process images, CSV, JSON, text files, and code files from data URIs."
+        )
+        
+        messages = [
+            {
+                "role": "system",
+                "content": system_prompt
+            },
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt_text},
+                    *attachment_content  # All processed attachments (images + text files)
+                ]
+            }
+        ]
+        
+        # ====================================================================
+        # CALL GPT-4O (has vision + text capabilities)
+        # ====================================================================
+        
+        print(f"📤 Sending to GPT-4o with {len(attachment_content)} attachments...")
+        
+        response = client.chat.completions.create(
+            model="gpt-4o",  # gpt-4o handles both vision and text
+            messages=messages,
+            max_tokens=4000,
+            temperature=0.5 if is_round_two else 0.7,
+        )
+        
+        generated_text = response.choices[0].message.content
+        print(f"✓ LLM generated {len(generated_text)} characters of code")
+        
+        # Debug output
+        print("\n" + "="*60)
+        print("DEBUG: LLM OUTPUT (first 1000 chars)")
+        print("="*60)
+        print(generated_text[:1000])
+        print("="*60 + "\n")
+        
+        # ====================================================================
+        # PARSE OUTPUT
+        # ====================================================================
+        
+        files = _parse_llm_output(generated_text)
+        
+        if "index.html" not in files or "README.md" not in files:
+            raise ValueError("LLM output missing required files (index.html or README.md)")
+        
+        # Validation for Round 2
+        if is_round_two and existing_code:
+            new_html = base64.b64decode(files["index.html"]).decode('utf-8')
+            if len(new_html) < len(existing_code) * 0.8:
+                print(f"⚠ WARNING: Round 2 code is {len(new_html)} chars vs original {len(existing_code)} chars")
+                print("⚠ This suggests features may have been removed!")
+        
+        return files
+    
         
     except Exception as e:
         print(f"CRITICAL ERROR in LLM code generation: {e}")
@@ -2298,13 +2298,13 @@ Code cells preview (first 3):
         attachments_summary = "\n".join(attachment_descriptions) if attachment_descriptions else "None"
         
         # ====================================================================
-        # BUILD PROMPT
-        # ====================================================================
-        
-        # Existing code section for Round 2
-        if is_round_two and existing_code:
-            code_preview = existing_code if len(existing_code) < 3000 else existing_code[:3000] + "\n... [truncated]"
-            existing_code_section = f"""
+        # BUILD PROMPT
+        # ====================================================================
+        
+        # Existing code section for Round 2
+        if is_round_two and existing_code:
+            code_preview = existing_code if len(existing_code) < 3000 else existing_code[:3000] + "\n... [truncated]"
+            existing_code_section = f"""
 
 
 {'='*70}
@@ -2321,12 +2321,12 @@ MODIFICATION RULES:
 - Output must be equal or larger in features, never smaller
 {'='*70}
 """
-        else:
-            existing_code_section = ""
-        
-        # Task instruction
-        if is_round_two:
-            task_instruction = f"""You are MODIFYING existing code.
+        else:
+            existing_code_section = ""
+        
+        # Task instruction
+        if is_round_two:
+            task_instruction = f"""You are MODIFYING existing code.
 
 
 BRIEF (new features to ADD): {brief}
@@ -2334,15 +2334,15 @@ BRIEF (new features to ADD): {brief}
 
 The existing code is shown above. Your job: ADD the new features while keeping everything that already works intact.
 """
-        else:
-            task_instruction = f"""You are CREATING new code from scratch.
+        else:
+            task_instruction = f"""You are CREATING new code from scratch.
 
 
 BRIEF: {brief}
 """
-        
-        # Main prompt
-        prompt_text = f"""You are an expert full-stack web developer.
+        
+        # Main prompt
+        prompt_text = f"""You are an expert full-stack web developer.
 
 
 {task_instruction}
@@ -2370,10 +2370,10 @@ INSTRUCTIONS:
 2. Use Bootstrap 5.3+ from CDN (https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css)
 3. {"Keep ALL existing DOM elements (buttons, inputs, etc.) and add new required elements" if is_round_two else "Implement all required DOM elements specified in checks"}
 4. **CRITICAL - Process attachments correctly:**
-   - Images (.png, .jpg): Display in <img> tags using data URI from attachments
-   - CSV files: Parse data and use in application (e.g., display in table, use for visualization)
-   - JSON files: Parse and integrate data into application logic
-   - Text files: Display or utilize content as appropriate
+   - Images (.png, .jpg): Display in <img> tags using data URI from attachments
+   - CSV files: Parse data and use in application (e.g., display in table, use for visualization)
+   - JSON files: Parse and integrate data into application logic
+   - Text files: Display or utilize content as appropriate
 5. Include proper error handling and loading states
 6. Make UI professional, responsive, and accessible
 7. Add clear comments explaining functionality
@@ -2396,75 +2396,75 @@ FILE: README.md
 Generate the {"enhanced" if is_round_two else "new"} code now:"""
 
 
-        # ====================================================================
-        # BUILD MESSAGES FOR GPT-4
-        # ====================================================================
-        
-        system_prompt = (
-            "You are an expert web developer who PRESERVES existing code when modifying. "
-            "When given existing code, you MUST keep ALL features and only ADD new ones. "
-            "You can process images, CSV, JSON, text files, and code files from data URIs. "
-            "You generate production-ready, self-contained HTML applications."
-        ) if is_round_two else (
-            "You are an expert web developer who creates clean, production-ready, self-contained web applications. "
-            "You can process images, CSV, JSON, text files, and code files from data URIs."
-        )
-        
-        messages = [
-            {
-                "role": "system",
-                "content": system_prompt
-            },
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": prompt_text},
-                    *attachment_content  # All processed attachments (images + text files)
-                ]
-            }
-        ]
-        
-        # ====================================================================
-        # CALL GPT-4O (has vision + text capabilities)
-        # ====================================================================
-        
-        print(f"📤 Sending to GPT-4o with {len(attachment_content)} attachments...")
-        
-        response = client.chat.completions.create(
-            model="gpt-4o",  # gpt-4o handles both vision and text
-            messages=messages,
-            max_tokens=4000,
-            temperature=0.5 if is_round_two else 0.7,
-        )
-        
-        generated_text = response.choices[0].message.content
-        print(f"✓ LLM generated {len(generated_text)} characters of code")
-        
-        # Debug output
-        print("\n" + "="*60)
-        print("DEBUG: LLM OUTPUT (first 1000 chars)")
-        print("="*60)
-        print(generated_text[:1000])
-        print("="*60 + "\n")
-        
-        # ====================================================================
-        # PARSE OUTPUT
-        # ====================================================================
-        
-        files = _parse_llm_output(generated_text)
-        
-        if "index.html" not in files or "README.md" not in files:
-            raise ValueError("LLM output missing required files (index.html or README.md)")
-        
-        # Validation for Round 2
-        if is_round_two and existing_code:
-            new_html = base64.b64decode(files["index.html"]).decode('utf-8')
-            if len(new_html) < len(existing_code) * 0.8:
-                print(f"⚠ WARNING: Round 2 code is {len(new_html)} chars vs original {len(existing_code)} chars")
-                print("⚠ This suggests features may have been removed!")
-        
-        return files
-    
+        # ====================================================================
+        # BUILD MESSAGES FOR GPT-4
+        # ====================================================================
+        
+        system_prompt = (
+            "You are an expert web developer who PRESERVES existing code when modifying. "
+            "When given existing code, you MUST keep ALL features and only ADD new ones. "
+            "You can process images, CSV, JSON, text files, and code files from data URIs. "
+            "You generate production-ready, self-contained HTML applications."
+        ) if is_round_two else (
+            "You are an expert web developer who creates clean, production-ready, self-contained web applications. "
+            "You can process images, CSV, JSON, text files, and code files from data URIs."
+        )
+        
+        messages = [
+            {
+                "role": "system",
+                "content": system_prompt
+            },
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt_text},
+                    *attachment_content  # All processed attachments (images + text files)
+                ]
+            }
+        ]
+        
+        # ====================================================================
+        # CALL GPT-4O (has vision + text capabilities)
+        # ====================================================================
+        
+        print(f"📤 Sending to GPT-4o with {len(attachment_content)} attachments...")
+        
+        response = client.chat.completions.create(
+            model="gpt-4o",  # gpt-4o handles both vision and text
+            messages=messages,
+            max_tokens=4000,
+            temperature=0.5 if is_round_two else 0.7,
+        )
+        
+        generated_text = response.choices[0].message.content
+        print(f"✓ LLM generated {len(generated_text)} characters of code")
+        
+        # Debug output
+        print("\n" + "="*60)
+        print("DEBUG: LLM OUTPUT (first 1000 chars)")
+        print("="*60)
+        print(generated_text[:1000])
+        print("="*60 + "\n")
+        
+        # ====================================================================
+        # PARSE OUTPUT
+        # ====================================================================
+        
+        files = _parse_llm_output(generated_text)
+        
+        if "index.html" not in files or "README.md" not in files:
+            raise ValueError("LLM output missing required files (index.html or README.md)")
+        
+        # Validation for Round 2
+        if is_round_two and existing_code:
+            new_html = base64.b64decode(files["index.html"]).decode('utf-8')
+            if len(new_html) < len(existing_code) * 0.8:
+                print(f"⚠ WARNING: Round 2 code is {len(new_html)} chars vs original {len(existing_code)} chars")
+                print("⚠ This suggests features may have been removed!")
+        
+        return files
+    
         # ... (your existing prompt building code here)
         
     except Exception as e:
