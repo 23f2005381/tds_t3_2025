@@ -242,7 +242,7 @@ def _push_file_content(owner: str, repo_name: str, path: str, content_b64: str,
 # 4. LLM CODE GENERATION
 # ==============================================================================
 
-def _llm_generate_code(task_id: str, brief: str, checks: List[str], 
+def _llm_generate_code(task_id: str, brief: str, checks: List[str],
                        attachments: List[Attachment], is_round_two: bool = False,
                        existing_code: Optional[str] = None) -> Dict[str, str]:
     """Generate application code using OpenAI GPT-4."""
@@ -258,54 +258,112 @@ def _llm_generate_code(task_id: str, brief: str, checks: List[str],
         attachments_info = "\n".join([f"- {att.name}" for att in attachments]) if attachments else "None"
         checks_info = "\n".join([f"- {check}" for check in checks])
         
-        # For Round 2, include existing code
-        existing_code_section = ""
+        # IMPROVED: Build comprehensive existing code section for Round 2
         if is_round_two and existing_code:
-            existing_code_section = f"\n\nEXISTING CODE TO MODIFY:\n``````\n"
-        
-        prompt = f"""You are an expert web developer. Generate a complete, production-ready single-page web application.
+            # Truncate if too long, but show enough context
+            code_preview = existing_code if len(existing_code) < 3000 else existing_code[:3000] + "\n... [truncated] ..."
+            
+            existing_code_section = f"""
 
-TASK: {task_id}
+{'='*70}
+CRITICAL: EXISTING CODE FROM ROUND 1 (YOU MUST PRESERVE ALL FEATURES)
+{'='*70}
+
+The following is the COMPLETE working code from Round 1. Your task is to:
+1. START with this exact code as your base
+2. ADD new features requested in the brief
+3. KEEP every existing button, element, and functionality
+4. DO NOT remove or replace any existing features
+5. Only ENHANCE and EXTEND the existing code
+
+EXISTING HTML CODE:
+{code_preview}
+
+{'='*70}
+MODIFICATION RULES
+{'='*70}
+- If the code has increment + decrement buttons → Keep BOTH + add new features
+- If the code has specific element IDs → Preserve ALL IDs + add new ones  
+- If the code has styling → Keep existing styles + enhance them
+- Your output MUST be larger/equal in features, never smaller
+
+"""
+        else:
+            existing_code_section = ""
+        
+        # IMPROVED: Different prompt structure for Round 1 vs Round 2
+        if is_round_two:
+            task_instruction = f"""You are modifying EXISTING code. The user has provided working code from Round 1 above.
+
+YOUR TASK: Enhance the existing code by adding the features described in the brief below, while keeping ALL existing functionality intact.
+
+BRIEF (New features to ADD): {brief}
+"""
+        else:
+            task_instruction = f"""You are creating NEW code from scratch.
+
 BRIEF: {brief}
+"""
+        
+        prompt = f"""You are an expert web developer.
+
+{task_instruction}
+
+TASK ID: {task_id}
+
+{existing_code_section}
 
 REQUIREMENTS (must pass these automated checks):
 {checks_info}
 
 ATTACHMENTS AVAILABLE:
 {attachments_info}
-{existing_code_section}
 
 INSTRUCTIONS:
-1. Generate complete index.html with inline CSS and JavaScript
-2. Use Bootstrap 5 from jsdelivr CDN
-3. Implement all required DOM elements specified in checks
+1. {"MODIFY the existing HTML code above - add new features while preserving all existing ones" if is_round_two else "Generate complete index.html with inline CSS and JavaScript"}
+2. Use Bootstrap 5 from jsdelivr CDN  
+3. {"Ensure ALL existing DOM elements remain + add new required elements" if is_round_two else "Implement all required DOM elements specified in checks"}
 4. Handle data from attachments if provided (decode data URIs)
 5. Include error handling and loading states
 6. Make the UI professional and responsive
 7. Add comments explaining key functionality
 
-{"MODIFICATION TASK: Update and enhance the existing code above. Keep all existing functionality working while adding new features." if is_round_two else "INITIAL BUILD: Create from scratch."}
+{"🚨 CRITICAL REMINDER: The existing code works perfectly. Your job is to ADD features, not rebuild from scratch. Preserve every existing button, element, and function." if is_round_two else ""}
 
 OUTPUT FORMAT:
-Provide two files separated by markers:
+Provide two files:
 
 FILE: index.html
-FILE: README.md
+[{"Modified HTML with ALL existing features PLUS new additions" if is_round_two else "Complete new HTML"}] 
 
-Generate the code now:"""
+FILE: README.md
+[Professional README describing setup, usage, and {"all features (existing + new)" if is_round_two else "features"}]
+
+Generate the {"enhanced" if is_round_two else "new"} code now:"""
+
+        # IMPROVED: Different system prompt for Round 2
+        system_prompt = (
+            "You are an expert web developer who PRESERVES existing functionality when modifying code. "
+            "When given existing code, you MUST keep ALL its features and only ADD new ones. "
+            "Removing or replacing existing features is strictly forbidden."
+        ) if is_round_two else (
+            "You are an expert web developer who generates clean, well-documented, production-ready code."
+        )
 
         response = client.chat.completions.create(
             model="gpt-4o",
             messages=[
-                {"role": "system", "content": "You are an expert web developer who generates clean, well-documented, production-ready code."},
+                {"role": "system", "content": system_prompt},
                 {"role": "user", "content": prompt}
             ],
             max_tokens=4000,
-            temperature=0.7,
+            temperature=0.5 if is_round_two else 0.7,  # Lower temperature for Round 2 = more conservative
         )
         
         generated_text = response.choices[0].message.content
         print(f"✓ LLM generated {len(generated_text)} characters of code")
+        
+        # Debug output
         print("\n" + "="*60)
         print("DEBUG: LLM OUTPUT (first 1000 chars)")
         print("="*60)
@@ -318,10 +376,19 @@ Generate the code now:"""
             print("Warning: LLM output missing files, using fallback")
             return _generate_placeholder_code(task_id, brief, is_round_two)
         
+        # ADDED: Validation for Round 2 - check if new HTML is suspiciously smaller
+        if is_round_two and existing_code:
+            new_html = base64.b64decode(files["index.html"]).decode('utf-8')
+            if len(new_html) < len(existing_code) * 0.8:  # New code is <80% of original
+                print(f"⚠️  WARNING: Round 2 code is smaller than original ({len(new_html)} vs {len(existing_code)} chars)")
+                print("⚠️  This suggests LLM may have removed features. Consider manual review.")
+        
         return files
     
     except Exception as e:
         print(f"Error generating code with LLM: {e}")
+        import traceback
+        traceback.print_exc()
         print("Falling back to placeholder code")
         return _generate_placeholder_code(task_id, brief, is_round_two)
 
