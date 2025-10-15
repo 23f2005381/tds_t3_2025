@@ -793,7 +793,7 @@ async def _process_round_1(data: TaskRequest, repo_name: str, owner: str, token:
         
         # Step 1: Create repository
         print("\n[1/6] Creating GitHub repository...")
-        _create_repo(owner, repo_name, token)
+        _create_repo(repo_name, token)
         print(f"✓ Repository '{repo_name}' created successfully")
         
         # Step 2: Enable GitHub Pages
