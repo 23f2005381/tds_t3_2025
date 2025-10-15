@@ -709,6 +709,58 @@ def _parse_llm_output(generated_text: str) -> Dict[str, str]:
     
     return files
 
+def _generate_placeholder_code(task_id: str, brief: str, is_round_two: bool) -> Dict[str, str]:
+    """Generate placeholder code when LLM is unavailable."""
+    
+    round_text = "Round 2" if is_round_two else "Round 1"
+    
+    html_content = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{task_id} - {round_text}</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body>
+    <div class="container mt-5">
+        <h1 class="text-center">TDS Project: {task_id}</h1>
+        <div class="alert alert-info mt-4">
+            <h4>{round_text} Completed</h4>
+            <p><strong>Task Brief:</strong> {brief}</p>
+            <p class="mb-0"><em>This is a placeholder implementation. Integrate LLM for full functionality.</em></p>
+        </div>
+    </div>
+</body>
+</html>"""
+    
+    readme_content = f"""# TDS Project: {task_id}
+
+## Description
+Auto-generated application for TDS LLM Code Deployment project - {round_text}.
+
+**Task Brief:** {brief}
+
+## Setup
+1. Clone this repository
+2. Open `index.html` in a web browser
+
+## Usage
+This is a {round_text} implementation deployed to GitHub Pages.
+
+## Technical Details
+- Framework: Vanilla JavaScript with Bootstrap 5
+- Deployment: GitHub Pages
+- Generation: Automated via FastAPI agent
+
+## License
+MIT License - See LICENSE file for details.
+"""
+    
+    return {
+        "index.html": base64.b64encode(html_content.encode('utf-8')).decode('utf-8'),
+        "README.md": base64.b64encode(readme_content.encode('utf-8')).decode('utf-8')
+    }
 
 # Add this near the top with other helper functions (around line 180)
 
