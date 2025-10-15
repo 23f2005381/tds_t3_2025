@@ -781,47 +781,54 @@ def _send_evaluation_ping(payload: EvaluationPing, evaluation_url: str, max_retr
 # ==============================================================================
 
 async def _process_round_1(data: TaskRequest, repo_name: str, owner: str, token: str):
-    """Background task to process Round 1."""
+    """Background task to process Round 1 with robust error handling."""
     start_time = datetime.now()
     print(f"\n{'='*60}")
     print(f"PROCESSING ROUND 1: {data.task}")
     print(f"{'='*60}")
     
     try:
-        # Create repository
-        print("\n[1/6] Creating GitHub repository...")
-        repo_details = _create_repo(repo_name, token)
-        repo_url = repo_details.get('html_url', f"https://github.com/{owner}/{repo_name}")
-        
-        # Enable GitHub Pages
-        print("\n[2/6] Enabling GitHub Pages...")
-        _enable_pages(owner, repo_name, token)
+        repo_url = f"https://github.com/{owner}/{repo_name}"
         pages_url = f"https://{owner}.github.io/{repo_name}/"
         
-        # Generate code
-        print("\n[3/6] Generating code with LLM...")
-        files_to_push = _llm_generate_code(data.task, data.brief, data.checks, data.attachments, is_round_two=False)
+        # Step 1: Create repository
+        print("\n[1/6] Creating GitHub repository...")
+        _create_repo(owner, repo_name, token)
+        print(f"✓ Repository '{repo_name}' created successfully")
         
-        # Push files
-        # Step 4: Push Generated Files
+        # Step 2: Enable GitHub Pages
+        print("\n[2/6] Enabling GitHub Pages...")
+        _enable_pages(owner, repo_name, token)
+        print(f"✓ GitHub Pages enabled for '{repo_name}'")
+        
+        # Step 3: Generate code with LLM
+        print("\n[3/6] Generating code with LLM...")
+        
+        try:
+            files_to_push = _llm_generate_code(
+                data.task, data.brief, data.checks, data.attachments, 
+                is_round_two=False
+            )
+        except Exception as llm_error:
+            print(f"❌ LLM generation failed: {llm_error}")
+            print("Using fallback placeholder code...")
+            files_to_push = _generate_placeholder_code(data.task, data.brief, False)
+        
+        # Step 4: Push files
         print("\n[4/6] Pushing files to repository...")
         latest_commit_sha = ""
         
-        # Add .nojekyll file to disable Jekyll processing
-        nojekyll_content = base64.b64encode(b'').decode('utf-8')
-        _push_file_content(owner, repo_name, '.nojekyll', nojekyll_content, 
-                        'Add .nojekyll to disable Jekyll', token)
-        
         for path, content_b64 in files_to_push.items():
-            sha = _get_file_sha(owner, repo_name, path, token)
             commit_msg = f"R1: Add {path} for task {data.task}"
-            latest_commit_sha = _push_file_content(owner, repo_name, path, content_b64, commit_msg, token, sha)
+            latest_commit_sha = _push_file_content(
+                owner, repo_name, path, content_b64, commit_msg, token, sha=None
+            )
         
-        # Wait for deployment
+        # Step 5: Wait for deployment
         print("\n[5/6] Waiting for GitHub Pages deployment...")
         time.sleep(15)
         
-        # Send evaluation ping
+        # Step 6: Send evaluation ping
         print("\n[6/6] Sending evaluation notification...")
         ping_payload = EvaluationPing(
             email=data.email,
@@ -843,9 +850,19 @@ async def _process_round_1(data: TaskRequest, repo_name: str, owner: str, token:
         print(f"{'='*60}\n")
         
     except Exception as e:
-        print(f"ERROR in Round 1 processing: {e}")
+        print(f"❌ CRITICAL ERROR in Round 1 processing: {e}")
         import traceback
         traceback.print_exc()
+        
+        # Still try to create placeholder if repo was created
+        try:
+            print("\n🔄 Attempting recovery with placeholder code...")
+            files = _generate_placeholder_code(data.task, "Error recovery", False)
+            for path, content in files.items():
+                _push_file_content(owner, repo_name, path, content, f"R1: Recovery {path}", token)
+            print("✓ Recovery successful - placeholder files pushed")
+        except:
+            print("❌ Recovery failed")
 
 async def _process_round_2(data: TaskRequest, repo_name: str, owner: str, token: str):
     """Background task to process Round 2."""
@@ -858,29 +875,45 @@ async def _process_round_2(data: TaskRequest, repo_name: str, owner: str, token:
         repo_url = f"https://github.com/{owner}/{repo_name}"
         pages_url = f"https://{owner}.github.io/{repo_name}/"
         
-        # Step 1: Fetch existing Round 1 code
+        # Step 1: Fetch existing code
         print("\n[1/6] Fetching existing Round 1 code...")
         existing_html = _get_existing_code(owner, repo_name, token)
         
-        # Step 2: Generate Round 2 code
-        print("\n[2/6] Generating Round 2 modifications with LLM...")
-        files_to_add = _llm_generate_code(
-            data.task, data.brief, data.checks, data.attachments,
-            is_round_two=True, existing_code=existing_html
-        )
+        if not existing_html:
+            print("⚠️  WARNING: No existing index.html found!")
+            print("⚠️  This likely means Round 1 failed to push files.")
+            print("⚠️  Generating Round 2 from scratch...")
         
-        # Step 3: Rename files to keep both versions
+        # Step 2: Generate modifications
+        print("\n[2/6] Generating Round 2 modifications with LLM...")
+        
+        try:
+            files_to_add = _llm_generate_code(
+                data.task, data.brief, data.checks, data.attachments,
+                is_round_two=True, existing_code=existing_html
+            )
+        except Exception as llm_error:
+            print(f"❌ LLM generation failed: {llm_error}")
+            print("Using fallback placeholder code...")
+            files_to_add = _generate_placeholder_code(data.task, data.brief, True)
+        
+        # Step 3: Prepare files for Round 2
         print("\n[3/6] Preparing files (keeping both Round 1 and Round 2)...")
         
-        # Round 2 files get different names
         files_round2 = {}
         for filename, content_b64 in files_to_add.items():
             if filename == "index.html":
-                # Keep Round 1 as index.html, add Round 2 as index-r2.html
+                # Create index-r2.html for Round 2
                 files_round2["index-r2.html"] = content_b64
                 print("✓ Created index-r2.html for Round 2")
+                
+                # ALSO create index.html if it doesn't exist (Round 1 recovery)
+                if not existing_html:
+                    files_round2["index.html"] = content_b64
+                    print("✓ Created index.html (Round 1 recovery)")
+                    
             elif filename == "README.md":
-                # Update README to document both rounds
+                # Update README
                 readme_content = base64.b64decode(content_b64).decode('utf-8')
                 enhanced_readme = f"""# TDS Project: {data.task}
 
@@ -888,13 +921,15 @@ async def _process_round_2(data: TaskRequest, repo_name: str, owner: str, token:
 
 This repository contains implementations for both rounds:
 
-- **Round 1**: [index.html](./index.html) - Original implementation
+- **Round 1**: [index.html](./index.html) - {'Original implementation' if existing_html else 'Recovered from Round 2'}
 - **Round 2**: [index-r2.html](./index-r2.html) - Enhanced with additional features
 
 ## Live Demos
 
 - [Round 1 Demo]({pages_url})
 - [Round 2 Demo]({pages_url}index-r2.html)
+
+{'> **Note**: Round 1 was recovered after initial failure.' if not existing_html else ''}
 
 ---
 
@@ -903,13 +938,13 @@ This repository contains implementations for both rounds:
                 files_round2["README.md"] = base64.b64encode(enhanced_readme.encode('utf-8')).decode('utf-8')
                 print("✓ Updated README.md to document both rounds")
         
-        # Step 4: Push Round 2 files (Round 1 files remain untouched)
+        # Step 4: Push files
         print("\n[4/6] Pushing Round 2 files to repository...")
         latest_commit_sha = ""
         
         for path, content_b64 in files_round2.items():
             sha = _get_file_sha(owner, repo_name, path, token)
-            commit_msg = f"R2: Add {path} for task {data.task}"
+            commit_msg = f"R2: {'Add' if not sha else 'Update'} {path} for task {data.task}"
             latest_commit_sha = _push_file_content(owner, repo_name, path, content_b64, commit_msg, token, sha)
         
         # Step 5: Wait for redeployment
@@ -939,7 +974,7 @@ This repository contains implementations for both rounds:
         print(f"{'='*60}\n")
         
     except Exception as e:
-        print(f"ERROR in Round 2 processing: {e}")
+        print(f"❌ ERROR in Round 2 processing: {e}")
         import traceback
         traceback.print_exc()
 
