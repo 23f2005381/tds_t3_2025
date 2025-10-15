@@ -245,67 +245,252 @@ def _push_file_content(owner: str, repo_name: str, path: str, content_b64: str,
 def _llm_generate_code(task_id: str, brief: str, checks: List[str],
                        attachments: List[Attachment], is_round_two: bool = False,
                        existing_code: Optional[str] = None) -> Dict[str, str]:
-    """Generate application code using OpenAI GPT-4."""
-    
+    """Generate application code using OpenAI GPT-4. with Vision Support"""
     if not OPENAI_API_KEY:
-        print("Warning: OPENAI_API_KEY not set, using placeholder code")
-        return _generate_placeholder_code(task_id, brief, is_round_two)
+        raise ValueError("OPENAI_API_KEY not configured. Cannot generate code.")
     
     try:
         from openai import OpenAI
         client = OpenAI(api_key=OPENAI_API_KEY)
         
-        attachments_info = "\n".join([f"- {att.name}" for att in attachments]) if attachments else "None"
         checks_info = "\n".join([f"- {check}" for check in checks])
+        # ====================================================================
+        # COMPREHENSIVE ATTACHMENT PROCESSING
+        # ====================================================================
+        attachment_content = []
+        attachment_descriptions = []
         
-        # IMPROVED: Build comprehensive existing code section for Round 2
-        if is_round_two and existing_code:
-            # Truncate if too long, but show enough context
-            code_preview = existing_code if len(existing_code) < 3000 else existing_code[:3000] + "\n... [truncated] ..."
+        for att in attachments:
+            file_ext = att.name.split('.')[-1].lower() if '.' in att.name else ''
+            attachment_descriptions.append(f"- {att.name} (type: {file_ext})")
             
+            try:
+                # ============================================================
+                # IMAGE FILES: .png, .jpg, .jpeg, .gif, .webp
+                # ============================================================
+                if att.url.startswith('data:image/'):
+                    attachment_content.append({
+                        "type": "image_url",
+                        "image_url": {
+                            "url": att.url,
+                            "detail": "high"  # Request high-resolution analysis
+                        }
+                    })
+                    print(f"✓ Added image: {att.name}")
+                
+                # ============================================================
+                # CSV FILES: Parse and format
+                # ============================================================
+                elif file_ext == 'csv' or att.url.startswith('data:text/csv'):
+                    decoded = _decode_data_uri(att.url)
+                    
+                    # Parse CSV to show structure
+                    import csv
+                    import io
+                    
+                    csv_reader = csv.reader(io.StringIO(decoded))
+                    rows = list(csv_reader)
+                    headers = rows[0] if rows else []
+                    sample_rows = rows[1:6] if len(rows) > 1 else []  # First 5 data rows
+                    
+                    csv_preview = f"""CSV FILE: {att.name}
+Headers: {', '.join(headers)}
+Rows: {len(rows) - 1 if rows else 0}
+
+Sample data (first 5 rows):
+{chr(10).join([','.join(row) for row in sample_rows])}
+
+Full CSV data is embedded below for your use.
+{decoded[:5000]}
+"""
+                    attachment_content.append({
+                        "type": "text",
+                        "text": csv_preview
+                    })
+                    print(f"✓ Parsed CSV: {att.name} ({len(rows)} rows)")
+                
+                # ============================================================
+                # JSON FILES: Parse and pretty-print
+                # ============================================================
+                elif file_ext == 'json' or att.url.startswith('data:application/json'):
+                    decoded = _decode_data_uri(att.url)
+                    
+                    try:
+                        json_data = json.loads(decoded)
+                        pretty_json = json.dumps(json_data, indent=2)
+                        
+                        json_preview = f"""JSON FILE: {att.name}
+{pretty_json[:5000]}  # Limit to first 5000 chars
+"""
+                        attachment_content.append({
+                            "type": "text",
+                            "text": json_preview
+                        })
+                        print(f"✓ Parsed JSON: {att.name}")
+                    except json.JSONDecodeError:
+                        # If invalid JSON, treat as text
+                        attachment_content.append({
+                            "type": "text",
+                            "text": f"TEXT FILE: {att.name}\n``````"
+                        })
+                        print(f"⚠ JSON parse failed for {att.name}, treating as text")
+                
+                # ============================================================
+                # PYTHON FILES: .py
+                # ============================================================
+                elif file_ext == 'py':
+                    decoded = _decode_data_uri(att.url)
+                    attachment_content.append({
+                        "type": "text",
+                        "text": f"""PYTHON FILE: {att.name}
+{decoded[:5000]}  # Limit to first 5000 chars
+"""
+                    })
+                    print(f"✓ Added Python file: {att.name}")
+                
+                # ============================================================
+                # MARKDOWN/TEXT FILES: .md, .txt
+                # ============================================================
+                elif file_ext in ['md', 'txt']:
+                    decoded = _decode_data_uri(att.url)
+                    attachment_content.append({
+                        "type": "text",
+                        "text": f"""TEXT FILE: {att.name}
+{decoded[:5000]}  # Limit to first 5000 chars
+"""
+                    })
+                    print(f"✓ Added text file: {att.name}")
+                
+                # ============================================================
+                # HTML/XML FILES: .html, .xml
+                # ============================================================
+                elif file_ext in ['html', 'xml']:
+                    decoded = _decode_data_uri(att.url)
+                    attachment_content.append({
+                        "type": "text",
+                        "text": f"""{file_ext.upper()} FILE: {att.name}
+{decoded[:5000]}  # Limit to first 5000 chars
+"""
+                    })
+                    print(f"✓ Added YAML: {att.name}")
+                
+                # ============================================================
+                # PDF FILES: Extract text (basic support)
+                # ============================================================
+                elif file_ext == 'pdf' or att.url.startswith('data:application/pdf'):
+                    # Note: Full PDF parsing requires PyPDF2 or similar
+                    # For now, provide metadata and indicate content
+                    attachment_content.append({
+                        "type": "text",
+                        "text": f"""PDF FILE: {att.name}
+Note: This is a PDF document. If text extraction is needed, 
+the application should handle PDF parsing client-side or provide download functionality.
+"""
+                    })
+                    print(f"✓ Noted PDF: {att.name} (basic support)")
+                
+                # ============================================================
+                # PROJECT FILES: Dockerfile, requirements.txt, etc.
+                # ============================================================
+                elif att.name in ['Dockerfile', 'requirements.txt', 'pyproject.toml', '.env.example']:
+                    decoded = _decode_data_uri(att.url)
+                    attachment_content.append({
+                        "type": "text",
+                        "text": f"""PROJECT FILE: {att.name}
+{decoded[:5000]}  # Limit to first 5000 chars
+"""
+                    })
+                    print(f"✓ Added project file: {att.name}")
+                
+                # ============================================================
+                # JUPYTER NOTEBOOKS: .ipynb
+                # ============================================================
+                elif file_ext == 'ipynb':
+                    decoded = _decode_data_uri(att.url)
+                    try:
+                        notebook = json.loads(decoded)
+                        # Extract code cells
+                        code_cells = [cell['source'] for cell in notebook.get('cells', []) 
+                                     if cell.get('cell_type') == 'code']
+                        code_preview = '\n\n'.join([''.join(cell) for cell in code_cells[:3]])  # First 3 cells
+                        
+                        attachment_content.append({
+                            "type": "text",
+                            "text": f"""JUPYTER NOTEBOOK: {att.name}
+Code cells preview:
+{code_preview[:5000]}  # Limit to first 5000 chars
+"""
+                        })
+                        print(f"✓ Parsed notebook: {att.name}")
+                    except:
+                        attachment_content.append({
+                            "type": "text",
+                            "text": f"NOTEBOOK FILE: {att.name} (parsing failed)"
+                        })
+                
+                # ============================================================
+                # FALLBACK: Unknown or generic data URI
+                # ============================================================
+                else:
+                    decoded = _decode_data_uri(att.url)
+                    if decoded and len(decoded) < 10000:  # If small enough, include
+                        attachment_content.append({
+                            "type": "text",
+                            "text": f"""FILE: {att.name}
+{decoded[:5000]}  # Limit to first 5000 chars
+"""
+                        })
+                        print(f"✓ Added generic file: {att.name}")
+                    else:
+                        print(f"⚠ Skipped large/binary file: {att.name}")
+            
+            except Exception as e:
+                print(f"⚠ Error processing {att.name}: {e}")
+                # Continue with other attachments even if one fails
+                continue
+        
+        attachments_summary = "\n".join(attachment_descriptions) if attachment_descriptions else "None"
+        
+        # ====================================================================
+        # BUILD PROMPT
+        # ====================================================================
+        
+        # Existing code section for Round 2
+        if is_round_two and existing_code:
+            code_preview = existing_code if len(existing_code) < 3000 else existing_code[:3000] + "\n... [truncated]"
             existing_code_section = f"""
 
 {'='*70}
-CRITICAL: EXISTING CODE FROM ROUND 1 (YOU MUST PRESERVE ALL FEATURES)
+CRITICAL: EXISTING CODE FROM ROUND 1 (PRESERVE ALL FEATURES)
 {'='*70}
 
-The following is the COMPLETE working code from Round 1. Your task is to:
-1. START with this exact code as your base
-2. ADD new features requested in the brief
-3. KEEP every existing button, element, and functionality
-4. DO NOT remove or replace any existing features
-5. Only ENHANCE and EXTEND the existing code
-
-EXISTING HTML CODE:
 {code_preview}
 
+MODIFICATION RULES:
+- Keep ALL existing buttons, elements, and functionality
+- ADD new features only
+- Output must be equal or larger in features, never smaller
 {'='*70}
-MODIFICATION RULES
-{'='*70}
-- If the code has increment + decrement buttons → Keep BOTH + add new features
-- If the code has specific element IDs → Preserve ALL IDs + add new ones  
-- If the code has styling → Keep existing styles + enhance them
-- Your output MUST be larger/equal in features, never smaller
-
 """
         else:
             existing_code_section = ""
         
-        # IMPROVED: Different prompt structure for Round 1 vs Round 2
+        # Task instruction
         if is_round_two:
-            task_instruction = f"""You are modifying EXISTING code. The user has provided working code from Round 1 above.
+            task_instruction = f"""You are MODIFYING existing code.
 
-YOUR TASK: Enhance the existing code by adding the features described in the brief below, while keeping ALL existing functionality intact.
+BRIEF (new features to ADD): {brief}
 
-BRIEF (New features to ADD): {brief}
+The existing code is shown above. Your job: ADD the new features while keeping everything that already works intact.
 """
         else:
-            task_instruction = f"""You are creating NEW code from scratch.
+            task_instruction = f"""You are CREATING new code from scratch.
 
 BRIEF: {brief}
 """
         
-        prompt = f"""You are an expert web developer.
+        # Main prompt
+        prompt_text = f"""You are an expert full-stack web developer.
 
 {task_instruction}
 
@@ -313,51 +498,78 @@ TASK ID: {task_id}
 
 {existing_code_section}
 
-REQUIREMENTS (must pass these automated checks):
+REQUIREMENTS (must pass these checks):
 {checks_info}
 
-ATTACHMENTS AVAILABLE:
-{attachments_info}
+ATTACHMENTS PROVIDED:
+{attachments_summary}
+
+The full content of attachments is shown below in this conversation.
 
 INSTRUCTIONS:
-1. {"MODIFY the existing HTML code above - add new features while preserving all existing ones" if is_round_two else "Generate complete index.html with inline CSS and JavaScript"}
-2. Use Bootstrap 5 from jsdelivr CDN  
-3. {"Ensure ALL existing DOM elements remain + add new required elements" if is_round_two else "Implement all required DOM elements specified in checks"}
-4. Handle data from attachments if provided (decode data URIs)
-5. Include error handling and loading states
-6. Make the UI professional and responsive
-7. Add comments explaining key functionality
+1. {"Modify the existing HTML above - preserve ALL features, add new ones" if is_round_two else "Generate complete index.html with inline CSS and JavaScript"}
+2. Use Bootstrap 5.3+ from CDN (https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css)
+3. {"Keep ALL existing DOM elements (buttons, inputs, etc.) and add new required elements" if is_round_two else "Implement all required DOM elements specified in checks"}
+4. **CRITICAL - Process attachments correctly:**
+   - Images (.png, .jpg): Display in <img> tags using data URI from attachments
+   - CSV files: Parse data and use in application (e.g., display in table, use for visualization)
+   - JSON files: Parse and integrate data into application logic
+   - Text files: Display or utilize content as appropriate
+5. Include proper error handling and loading states
+6. Make UI professional, responsive, and accessible
+7. Add clear comments explaining functionality
 
-{"🚨 CRITICAL REMINDER: The existing code works perfectly. Your job is to ADD features, not rebuild from scratch. Preserve every existing button, element, and function." if is_round_two else ""}
+{"🚨 REMINDER: Do NOT rebuild from scratch. Take existing code, keep everything, and ADD new features on top." if is_round_two else ""}
 
 OUTPUT FORMAT:
-Provide two files:
+Provide exactly two files:
 
 FILE: index.html
-[{"Modified HTML with ALL existing features PLUS new additions" if is_round_two else "Complete new HTML"}] 
+[Complete self-contained HTML with inline CSS and JavaScript]
 
 FILE: README.md
-[Professional README describing setup, usage, and {"all features (existing + new)" if is_round_two else "features"}]
 
 Generate the {"enhanced" if is_round_two else "new"} code now:"""
 
-        # IMPROVED: Different system prompt for Round 2
+        # ====================================================================
+        # BUILD MESSAGES FOR GPT-4
+        # ====================================================================
+        
         system_prompt = (
-            "You are an expert web developer who PRESERVES existing functionality when modifying code. "
-            "When given existing code, you MUST keep ALL its features and only ADD new ones. "
-            "Removing or replacing existing features is strictly forbidden."
+            "You are an expert web developer who PRESERVES existing code when modifying. "
+            "When given existing code, you MUST keep ALL features and only ADD new ones. "
+            "You can process images, CSV, JSON, text files, and code files from data URIs. "
+            "You generate production-ready, self-contained HTML applications."
         ) if is_round_two else (
-            "You are an expert web developer who generates clean, well-documented, production-ready code."
+            "You are an expert web developer who creates clean, production-ready, self-contained web applications. "
+            "You can process images, CSV, JSON, text files, and code files from data URIs."
         )
-
+        
+        messages = [
+            {
+                "role": "system",
+                "content": system_prompt
+            },
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt_text},
+                    *attachment_content  # All processed attachments (images + text files)
+                ]
+            }
+        ]
+        
+        # ====================================================================
+        # CALL GPT-4O (has vision + text capabilities)
+        # ====================================================================
+        
+        print(f"📤 Sending to GPT-4o with {len(attachment_content)} attachments...")
+        
         response = client.chat.completions.create(
-            model="gpt-4o",
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": prompt}
-            ],
+            model="gpt-4o",  # gpt-4o handles both vision and text
+            messages=messages,
             max_tokens=4000,
-            temperature=0.5 if is_round_two else 0.7,  # Lower temperature for Round 2 = more conservative
+            temperature=0.5 if is_round_two else 0.7,
         )
         
         generated_text = response.choices[0].message.content
@@ -370,27 +582,58 @@ Generate the {"enhanced" if is_round_two else "new"} code now:"""
         print(generated_text[:1000])
         print("="*60 + "\n")
         
+        # ====================================================================
+        # PARSE OUTPUT
+        # ====================================================================
+        
         files = _parse_llm_output(generated_text)
         
         if "index.html" not in files or "README.md" not in files:
-            print("Warning: LLM output missing files, using fallback")
-            return _generate_placeholder_code(task_id, brief, is_round_two)
+            raise ValueError("LLM output missing required files (index.html or README.md)")
         
-        # ADDED: Validation for Round 2 - check if new HTML is suspiciously smaller
+        # Validation for Round 2
         if is_round_two and existing_code:
             new_html = base64.b64decode(files["index.html"]).decode('utf-8')
-            if len(new_html) < len(existing_code) * 0.8:  # New code is <80% of original
-                print(f"⚠️  WARNING: Round 2 code is smaller than original ({len(new_html)} vs {len(existing_code)} chars)")
-                print("⚠️  This suggests LLM may have removed features. Consider manual review.")
+            if len(new_html) < len(existing_code) * 0.8:
+                print(f"⚠ WARNING: Round 2 code is {len(new_html)} chars vs original {len(existing_code)} chars")
+                print("⚠ This suggests features may have been removed!")
         
         return files
     
     except Exception as e:
-        print(f"Error generating code with LLM: {e}")
+        print(f"CRITICAL ERROR in LLM code generation: {e}")
         import traceback
         traceback.print_exc()
-        print("Falling back to placeholder code")
-        return _generate_placeholder_code(task_id, brief, is_round_two)
+        raise  # Don't use placeholder - let it fail visibly
+
+
+def _decode_data_uri(data_uri: str) -> str:
+    """
+    Decode a data URI to text.
+    Handles: data:text/csv;base64,... or data:application/json;base64,...
+    """
+    try:
+        if ',' in data_uri:
+            # Split at first comma to separate metadata from data
+            header, data = data_uri.split(',', 1)
+            
+            # Check if base64 encoded
+            if 'base64' in header:
+                decoded_bytes = base64.b64decode(data)
+                # Try UTF-8 first, fall back to latin-1
+                try:
+                    return decoded_bytes.decode('utf-8')
+                except UnicodeDecodeError:
+                    return decoded_bytes.decode('latin-1')
+            else:
+                # URL-encoded data
+                import urllib.parse
+                return urllib.parse.unquote(data)
+        else:
+            return data_uri
+    except Exception as e:
+        print(f"Error decoding data URI: {e}")
+        return ""
 
 def _parse_llm_output(generated_text: str) -> Dict[str, str]:
     """Parse LLM output to extract file contents with multiple fallback strategies."""
@@ -467,58 +710,38 @@ def _parse_llm_output(generated_text: str) -> Dict[str, str]:
     return files
 
 
-def _generate_placeholder_code(task_id: str, brief: str, is_round_two: bool) -> Dict[str, str]:
-    """Generate placeholder code when LLM is unavailable."""
+# Add this near the top with other helper functions (around line 180)
+
+def _decode_data_uri(data_uri: str) -> str:
+    """
+    Decode a data URI to text.
+    Handles: data:text/csv;base64,ABC123 or data:application/json;base64,XYZ789
     
-    round_text = "Round 2" if is_round_two else "Round 1"
+    Returns decoded string content.
+    """
+    try:
+        if ',' not in data_uri:
+            return data_uri
+        
+        # Split metadata from data
+        header, data = data_uri.split(',', 1)
+        
+        # Check encoding
+        if 'base64' in header:
+            decoded_bytes = base64.b64decode(data)
+            # Try UTF-8, fall back to latin-1 for special characters
+            try:
+                return decoded_bytes.decode('utf-8')
+            except UnicodeDecodeError:
+                return decoded_bytes.decode('latin-1', errors='ignore')
+        else:
+            # URL-encoded plain text
+            import urllib.parse
+            return urllib.parse.unquote(data)
     
-    html_content = f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{task_id} - {round_text}</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-</head>
-<body>
-    <div class="container mt-5">
-        <h1 class="text-center">TDS Project: {task_id}</h1>
-        <div class="alert alert-info mt-4">
-            <h4>{round_text} Completed</h4>
-            <p><strong>Task Brief:</strong> {brief}</p>
-            <p class="mb-0"><em>This is a placeholder implementation. Integrate LLM for full functionality.</em></p>
-        </div>
-    </div>
-</body>
-</html>"""
-    
-    readme_content = f"""# TDS Project: {task_id}
-
-## Description
-Auto-generated application for TDS LLM Code Deployment project - {round_text}.
-
-**Task Brief:** {brief}
-
-## Setup
-1. Clone this repository
-2. Open `index.html` in a web browser
-
-## Usage
-This is a {round_text} implementation deployed to GitHub Pages.
-
-## Technical Details
-- Framework: Vanilla JavaScript with Bootstrap 5
-- Deployment: GitHub Pages
-- Generation: Automated via FastAPI agent
-
-## License
-MIT License - See LICENSE file for details.
-"""
-    
-    return {
-        "index.html": base64.b64encode(html_content.encode('utf-8')).decode('utf-8'),
-        "README.md": base64.b64encode(readme_content.encode('utf-8')).decode('utf-8')
-    }
+    except Exception as e:
+        print(f"⚠ Data URI decode error: {e}")
+        return ""
 
 # ==============================================================================
 # 5. EVALUATION NOTIFICATION
@@ -635,37 +858,66 @@ async def _process_round_2(data: TaskRequest, repo_name: str, owner: str, token:
         repo_url = f"https://github.com/{owner}/{repo_name}"
         pages_url = f"https://{owner}.github.io/{repo_name}/"
         
-        # Get existing code for context
-        print("\n[1/5] Fetching existing code...")
+        # Step 1: Fetch existing Round 1 code
+        print("\n[1/6] Fetching existing Round 1 code...")
         existing_html = _get_existing_code(owner, repo_name, token)
         
-        # Generate modified code
-        print("\n[2/5] Generating modifications with LLM...")
-        files_to_modify = _llm_generate_code(
-            data.task, 
-            data.brief, 
-            data.checks, 
-            data.attachments, 
-            is_round_two=True,
-            existing_code=existing_html
+        # Step 2: Generate Round 2 code
+        print("\n[2/6] Generating Round 2 modifications with LLM...")
+        files_to_add = _llm_generate_code(
+            data.task, data.brief, data.checks, data.attachments,
+            is_round_two=True, existing_code=existing_html
         )
         
-        # Push modified files
-        print("\n[3/5] Pushing updated files to repository...")
+        # Step 3: Rename files to keep both versions
+        print("\n[3/6] Preparing files (keeping both Round 1 and Round 2)...")
+        
+        # Round 2 files get different names
+        files_round2 = {}
+        for filename, content_b64 in files_to_add.items():
+            if filename == "index.html":
+                # Keep Round 1 as index.html, add Round 2 as index-r2.html
+                files_round2["index-r2.html"] = content_b64
+                print("✓ Created index-r2.html for Round 2")
+            elif filename == "README.md":
+                # Update README to document both rounds
+                readme_content = base64.b64decode(content_b64).decode('utf-8')
+                enhanced_readme = f"""# TDS Project: {data.task}
+
+## Round 1 and Round 2 Deployment
+
+This repository contains implementations for both rounds:
+
+- **Round 1**: [index.html](./index.html) - Original implementation
+- **Round 2**: [index-r2.html](./index-r2.html) - Enhanced with additional features
+
+## Live Demos
+
+- [Round 1 Demo]({pages_url})
+- [Round 2 Demo]({pages_url}index-r2.html)
+
+---
+
+{readme_content}
+"""
+                files_round2["README.md"] = base64.b64encode(enhanced_readme.encode('utf-8')).decode('utf-8')
+                print("✓ Updated README.md to document both rounds")
+        
+        # Step 4: Push Round 2 files (Round 1 files remain untouched)
+        print("\n[4/6] Pushing Round 2 files to repository...")
         latest_commit_sha = ""
-        for path, content_b64 in files_to_modify.items():
+        
+        for path, content_b64 in files_round2.items():
             sha = _get_file_sha(owner, repo_name, path, token)
-            if not sha:
-                print(f"Warning: '{path}' not found, creating new file...")
-            commit_msg = f"R2: Update {path} for task {data.task}"
+            commit_msg = f"R2: Add {path} for task {data.task}"
             latest_commit_sha = _push_file_content(owner, repo_name, path, content_b64, commit_msg, token, sha)
         
-        # Wait for redeployment
-        print("\n[4/5] Waiting for GitHub Pages redeployment...")
+        # Step 5: Wait for redeployment
+        print("\n[5/6] Waiting for GitHub Pages redeployment...")
         time.sleep(15)
         
-        # Send evaluation ping
-        print("\n[5/5] Sending evaluation notification...")
+        # Step 6: Send evaluation ping
+        print("\n[6/6] Sending evaluation notification...")
         ping_payload = EvaluationPing(
             email=data.email,
             task=data.task,
@@ -681,7 +933,8 @@ async def _process_round_2(data: TaskRequest, repo_name: str, owner: str, token:
         print(f"\n{'='*60}")
         print(f"ROUND 2 COMPLETE in {elapsed:.1f}s")
         print(f"Repository: {repo_url}")
-        print(f"Pages URL: {pages_url}")
+        print(f"Round 1 URL: {pages_url}")
+        print(f"Round 2 URL: {pages_url}index-r2.html")
         print(f"Evaluation Ping: {'SUCCESS' if success else 'FAILED'}")
         print(f"{'='*60}\n")
         
