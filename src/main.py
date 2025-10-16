@@ -693,12 +693,12 @@ Code cells preview (first 3):
         - Output must be equal or larger in features, never smaller
         {'='*70}
         """
-                else:
-                    existing_code_section = ""
-                
-                # Task instruction
-                if is_round_two:
-                    task_instruction = f"""You are MODIFYING existing code.
+        else:
+            existing_code_section = ""
+        
+        # Task instruction
+        if is_round_two:
+            task_instruction = f"""You are MODIFYING existing code.
 
 
         BRIEF (new features to ADD): {brief}
@@ -717,15 +717,15 @@ Code cells preview (first 3):
         These files contain the ORIGINAL data from Round 1 that was embedded in the HTML.
         Use them to ensure data integrity while adding new features.
         """
-                else:
-                    task_instruction = f"""You are CREATING new code from scratch.
+        else:
+            task_instruction = f"""You are CREATING new code from scratch.
 
 
         BRIEF: {brief}
         """
                 
-                # Main prompt
-                prompt_text = f"""You are an expert full-stack web developer.
+        # Main prompt
+        prompt_text = f"""You are an expert full-stack web developer.
 
 
         {task_instruction}
