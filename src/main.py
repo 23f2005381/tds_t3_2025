@@ -19,7 +19,7 @@ import asyncio
 from typing import Dict, Any, List, Optional
 from datetime import datetime, timedelta
 from contextlib import asynccontextmanager
-from tds_t3_2025.src._llm_generate_code_hybrid import _llm_generate_code_hybrid
+from src._llm_generate_code_hybrid import _llm_generate_code_hybrid
 
 # FastAPI and Pydantic imports
 from fastapi import FastAPI, HTTPException, BackgroundTasks
